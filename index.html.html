@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2027 跨年倒數計時器</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Tone.js 用於合成煙火音效 (無需外部音檔) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- 引入 Google Fonts: Noto Sans TC 與 Orbitron (科技感大數字) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        /* 自訂字體與基礎深色背景 */
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #05050a;
+            overflow: hidden; /* 防止卷軸出現 */
+            user-select: none; /* 防止點擊發射煙火時反白文字 */
+        }
+
+        .font-digit {
+            font-family: 'Orbitron', monospace;
+            font-variant-numeric: tabular-nums; /* 等寬數字，避免跳動 */
+        }
+
+        /* 數字霓虹發光效果 */
+        .glow-text {
+            text-shadow: 
+                0 0 15px rgba(255, 255, 255, 0.5),
+                0 0 30px rgba(255, 215, 0, 0.4),
+                0 0 60px rgba(255, 100, 100, 0.3);
+        }
+
+        .glow-gold {
+            text-shadow: 
+                0 0 20px rgba(250, 204, 21, 0.7),
+                0 0 40px rgba(234, 179, 8, 0.5);
+        }
+
+        /* 玻璃擬態卡片 */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+        }
+
+        /* 慶祝文字動畫 */
+        @keyframes pulseScale {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        .animate-celebrate {
+            animation: pulseScale 2s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="text-white w-screen h-screen relative flex flex-col justify-between items-center">
+
+    <!-- 全螢幕煙火與星空畫布 -->
+    <canvas id="fireworksCanvas" class="fixed inset-0 w-full h-full z-0 cursor-crosshair"></canvas>
+
+    <!-- 頂部控制列 -->
+    <header class="relative z-10 w-full max-w-6xl px-4 py-4 sm:py-6 flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+            <span class="inline-block w-3 h-3 rounded-full bg-amber-400 animate-ping"></span>
+            <span class="text-sm sm:text-base font-bold tracking-widest text-amber-300/90 uppercase">New Year Countdown</span>
+        </div>
+
+        <div class="flex items-center space-x-2 sm:space-x-3">
+            <!-- 音效開關按鈕 -->
+            <button id="soundToggleBtn" class="glass-panel hover:bg-white/10 active:scale-95 transition-all px-3 py-2 sm:px-4 sm:py-2 rounded-full flex items-center space-x-2 text-xs sm:text-sm font-medium text-slate-200 cursor-pointer">
+                <span id="soundIcon">🔇</span>
+                <span id="soundText">開啟音效</span>
+            </button>
+
+            <!-- 測試跨年煙火狂歡按鈕 -->
+            <button id="celebrateToggleBtn" class="glass-panel hover:bg-amber-500/20 border-amber-400/30 active:scale-95 transition-all px-3 py-2 sm:px-4 sm:py-2 rounded-full flex items-center space-x-1.5 text-xs sm:text-sm font-bold text-amber-300 cursor-pointer">
+                <span>🎆</span>
+                <span id="celebrateBtnText">預覽跨年狂歡</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 中央主要倒數計時區 -->
+    <main class="relative z-10 flex-1 flex flex-col justify-center items-center w-full px-4 text-center pointer-events-none">
+        
+        <!-- 副標題 -->
+        <div id="subtitleContainer" class="mb-4 sm:mb-8 transition-all duration-500">
+            <p class="text-base sm:text-xl md:text-2xl font-bold tracking-[0.25em] text-amber-300 uppercase mb-1 sm:mb-2">
+                距離 2027 年還有
+            </p>
+            <div class="h-1 w-24 sm:w-32 bg-gradient-to-r from-transparent via-amber-400 to-transparent mx-auto rounded-full"></div>
+        </div>
+
+        <!-- 倒數計時器數字容器 (超大字體設計) -->
+        <div id="countdownContainer" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 md:gap-8 w-full max-w-7xl">
+            
+            <!-- 天數 -->
+            <div class="glass-panel rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 flex flex-col items-center justify-center transform transition-transform">
+                <span id="days" class="font-digit text-5xl sm:text-7xl md:text-8xl xl:text-9xl font-black text-white glow-text leading-none tracking-tight">
+                    00
+                </span>
+                <span class="mt-2 sm:mt-4 text-sm sm:text-lg md:text-xl font-bold tracking-[0.3em] text-slate-300">
+                    天 DAYS
+                </span>
+            </div>
+
+            <!-- 小時 -->
+            <div class="glass-panel rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 flex flex-col items-center justify-center transform transition-transform">
+                <span id="hours" class="font-digit text-5xl sm:text-7xl md:text-8xl xl:text-9xl font-black text-white glow-text leading-none tracking-tight">
+                    00
+                </span>
+                <span class="mt-2 sm:mt-4 text-sm sm:text-lg md:text-xl font-bold tracking-[0.3em] text-slate-300">
+                    時 HOURS
+                </span>
+            </div>
+
+            <!-- 分鐘 -->
+            <div class="glass-panel rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 flex flex-col items-center justify-center transform transition-transform">
+                <span id="minutes" class="font-digit text-5xl sm:text-7xl md:text-8xl xl:text-9xl font-black text-white glow-text leading-none tracking-tight">
+                    00
+                </span>
+                <span class="mt-2 sm:mt-4 text-sm sm:text-lg md:text-xl font-bold tracking-[0.3em] text-slate-300">
+                    分 MINS
+                </span>
+            </div>
+
+            <!-- 秒數 (特別強調金色光暈) -->
+            <div class="glass-panel rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 flex flex-col items-center justify-center border-amber-400/30 transform transition-transform">
+                <span id="seconds" class="font-digit text-5xl sm:text-7xl md:text-8xl xl:text-9xl font-black text-amber-300 glow-gold leading-none tracking-tight">
+                    00
+                </span>
+                <span class="mt-2 sm:mt-4 text-sm sm:text-lg md:text-xl font-bold tracking-[0.3em] text-amber-200/90">
+                    秒 SECS
+                </span>
+            </div>
+
+        </div>
+
+        <!-- 2027 新年快樂慶祝畫面 (預設隱藏，時間到或點擊預覽時顯示) -->
+        <div id="celebrationMessage" class="hidden flex-col items-center justify-center animate-celebrate">
+            <p class="text-xl sm:text-3xl md:text-4xl font-bold tracking-[0.4em] text-amber-300 mb-2 sm:mb-4">
+                HAPPY NEW YEAR
+            </p>
+            <h1 class="font-digit text-7xl sm:text-9xl md:text-[11rem] font-black text-transparent bg-clip-text bg-gradient-to-b from-white via-amber-200 to-amber-500 glow-gold leading-none">
+                2027
+            </h1>
+            <p class="mt-4 sm:mt-6 text-2xl sm:text-4xl md:text-5xl font-black tracking-widest text-white glow-text">
+                新年快樂・萬事如意
+            </p>
+        </div>
+
+    </main>
+
+    <!-- 底部提示 -->
+    <footer class="relative z-10 w-full py-4 text-center pointer-events-none">
+        <p class="text-xs sm:text-sm text-slate-400/80 tracking-wider">
+            ✨ 點擊或觸碰螢幕任意處，即可施放專屬煙火 ✨
+        </p>
+    </footer>
+
+    <script>
+        /**
+         * ==========================================
+         * 1. 音效合成器 (使用 Tone.js 產生煙火聲響)
+         * ==========================================
+         */
+        let isSoundEnabled = false;
+        let explosionSynth = null;
+        let launchSynth = null;
+
+        // 初始化音效引擎 (必須在使用者互動後觸發)
+        async function initAudio() {
+            if (!explosionSynth) {
+                await Tone.start();
+                
+                // 煙火爆炸低頻噪音合成器
+                explosionSynth = new Tone.NoiseSynth({
+                    noise: { type: 'brown' },
+                    envelope: {
+                        attack: 0.005,
+                        decay: 0.45,
+                        sustain: 0,
+                        release: 0.2
+                    }
+                }).toDestination();
+                
+                // 加入低通濾波器讓爆炸聲更深沉逼真
+                const filter = new Tone.Filter(450, "lowpass").toDestination();
+                explosionSynth.connect(filter);
+                explosionSynth.volume.value = -8;
+
+                // 煙火升空哨音合成器
+                launchSynth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: {
+                        attack: 0.05,
+                        decay: 0.3,
+                        sustain: 0,
+                        release: 0.1
+                    }
+                }).toDestination();
+                launchSynth.volume.value = -22;
+            }
+        }
+
+        function playLaunchSound() {
+            if (!isSoundEnabled || !launchSynth) return;
+            try {
+                const now = Tone.now();
+                launchSynth.triggerAttackRelease("C5", "0.25", now);
+                launchSynth.frequency.exponentialRampToValueAtTime(1200, now + 0.25);
+            } catch (e) {}
+        }
+
+        function playExplosionSound(scale = 1) {
+            if (!isSoundEnabled || !explosionSynth) return;
+            try {
+                // 隨機微調音量營造遠近感
+                explosionSynth.volume.value = -12 + (scale * 6) + (Math.random() * 4 - 2);
+                explosionSynth.triggerAttackRelease("8n");
+            } catch (e) {}
+        }
+
+        // 音效按鈕切換邏輯
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const soundIcon = document.getElementById('soundIcon');
+        const soundText = document.getElementById('soundText');
+
+        soundToggleBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!isSoundEnabled) {
+                await initAudio();
+                isSoundEnabled = true;
+                soundIcon.textContent = '🔊';
+                soundText.textContent = '音效已開啟';
+                soundToggleBtn.classList.add('border-amber-400/50', 'text-amber-300');
+                // 測試放一發煙火
+                launchFirework(canvas.width / 2, canvas.height * 0.35);
+            } else {
+                isSoundEnabled = false;
+                soundIcon.textContent = '🔇';
+                soundText.textContent = '開啟音效';
+                soundToggleBtn.classList.remove('border-amber-400/50', 'text-amber-300');
+            }
+        });
+
+
+        /**
+         * ==========================================
+         * 2. 2027 倒數計時器邏輯
+         * ==========================================
+         */
+        // 設定目標時間：2027年1月1日 00:00:00 (當地時間)
+        const targetDate = new Date('2027-01-01T00:00:00').getTime();
+        
+        const daysEl = document.getElementById('days');
+        const hoursEl = document.getElementById('hours');
+        const minutesEl = document.getElementById('minutes');
+        const secondsEl = document.getElementById('seconds');
+        
+        const countdownContainer = document.getElementById('countdownContainer');
+        const subtitleContainer = document.getElementById('subtitleContainer');
+        const celebrationMessage = document.getElementById('celebrationMessage');
+        const celebrateToggleBtn = document.getElementById('celebrateToggleBtn');
+        const celebrateBtnText = document.getElementById('celebrateBtnText');
+
+        let isPreviewCelebrating = false; // 是否處於預覽狂歡模式
+        let isRealNewYear = false;        // 是否真正到達 2027
+
+        function padZero(num) {
+            return num < 10 ? '0' + num : num;
+        }
+
+        function updateCountdown() {
+            const now = new Date().getTime();
+            const distance = targetDate - now;
+
+            if (distance <= 0) {
+                // 正式進入 2027 年！
+                isRealNewYear = true;
+                showCelebrationUI(true);
+                return;
+            }
+
+            if (!isPreviewCelebrating) {
+                showCelebrationUI(false);
+            }
+
+            // 計算天、時、分、秒
+            const days = Math.floor(distance / (1000 * 60 * 60 * 24));
+            const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+            const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+            const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+
+            daysEl.textContent = padZero(days);
+            hoursEl.textContent = padZero(hours);
+            minutesEl.textContent = padZero(minutes);
+            secondsEl.textContent = padZero(seconds);
+        }
+
+        function showCelebrationUI(show) {
+            if (show) {
+                countdownContainer.classList.add('hidden');
+                subtitleContainer.classList.add('hidden');
+                celebrationMessage.classList.remove('hidden');
+                celebrationMessage.classList.add('flex');
+            } else {
+                countdownContainer.classList.remove('hidden');
+                subtitleContainer.classList.remove('hidden');
+                celebrationMessage.classList.add('hidden');
+                celebrationMessage.classList.remove('flex');
+            }
+        }
+
+        // 預覽跨年狂歡按鈕事件
+        celebrateToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (isRealNewYear) return; // 如果已經是2027年則不切換回去
+
+            isPreviewCelebrating = !isPreviewCelebrating;
+            if (isPreviewCelebrating) {
+                showCelebrationUI(true);
+                celebrateBtnText.textContent = '返回倒數計時';
+                celebrateToggleBtn.classList.add('bg-amber-500/30');
+                // 瞬間連發多枚煙火慶祝
+                for (let i = 0; i < 6; i++) {
+                    setTimeout(() => {
+                        launchFirework(
+                            canvas.width * (0.15 + Math.random() * 0.7),
+                            canvas.height * (0.15 + Math.random() * 0.4)
+                        );
+                    }, i * 180);
+                }
+            } else {
+                showCelebrationUI(false);
+                celebrateBtnText.textContent = '預覽跨年狂歡';
+                celebrateToggleBtn.classList.remove('bg-amber-500/30');
+            }
+        });
+
+        // 每秒更新倒數
+        setInterval(updateCountdown, 1000);
+        updateCountdown();
+
+
+        /**
+         * ==========================================
+         * 3. 熱鬧煙火物理引擎與星空畫布 (HTML5 Canvas)
+         * ==========================================
+         */
+        const canvas = document.getElementById('fireworksCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let rockets = [];    // 升空中的煙火彈
+        let particles = [];  // 爆炸後的火花粒子
+        let stars = [];      // 背景閃爍星星
+
+        // 節慶鮮豔色彩盤 (金、紅、青、紫、粉、橘、翠綠)
+        const vibrantColors = [
+            '#FFD700', // 璀璨金
+            '#FF2A55', // 霓虹紅
+            '#00F0FF', // 電光藍
+            '#FF00E6', // 夢幻紫粉
+            '#FF7B00', // 活力橘
+            '#39FF14', // 螢光綠
+            '#FFFFFF', // 純白閃光
+            '#FF6B8B'  // 珊瑚粉
+        ];
+
+        // 調整畫布尺寸以符合螢幕
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initStars();
+        }
+
+        // 初始化背景星星
+        function initStars() {
+            stars = [];
+            const starCount = Math.floor((canvas.width * canvas.height) / 9000);
+            for (let i = 0; i < starCount; i++) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    radius: Math.random() * 1.5 + 0.3,
+                    alpha: Math.random(),
+                    speed: Math.random() * 0.02 + 0.005
+                });
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // 煙火火箭類別 (從底部發射至目標高度)
+        class Rocket {
+            constructor(startX, startY, targetX, targetY) {
+                this.x = startX;
+                this.y = startY;
+                this.targetX = targetX;
+                this.targetY = targetY;
+                
+                // 計算發射角度與速度
+                const angle = Math.atan2(targetY - startY, targetX - startX);
+                const distance = Math.hypot(targetX - startX, targetY - startY);
+                const speed = Math.max(10, distance / 32); // 動態調整初速
+                
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.color = vibrantColors[Math.floor(Math.random() * vibrantColors.length)];
+                this.trail = [];
+                this.dead = false;
+                
+                playLaunchSound();
+            }
+
+            update() {
+                // 記錄軌跡
+                this.trail.push({ x: this.x, y: this.y });
+                if (this.trail.length > 6) this.trail.shift();
+
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // 模擬重力減速
+                this.vy += 0.12;
+
+                // 到達目標點附近或速度開始下墜時引爆
+                const distToTarget = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+                if (distToTarget < 25 || this.vy >= -1) {
+                    this.dead = true;
+                    createExplosion(this.x, this.y, this.color);
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.beginPath();
+                if (this.trail.length > 0) {
+                    ctx.moveTo(this.trail[0].x, this.trail[0].y);
+                    for (let point of this.trail) {
+                        ctx.lineTo(point.x, point.y);
+                    }
+                }
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 2.5;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+
+                // 火箭亮點頭部
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 煙火爆炸粒子類別
+        class Particle {
+            constructor(x, y, color, velocity, decay, size, hasSparkle) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.vx = velocity.x;
+                this.vy = velocity.y;
+                this.alpha = 1;
+                this.decay = decay;
+                this.size = size;
+                this.hasSparkle = hasSparkle;
+                this.gravity = 0.06;
+                this.friction = 0.96; // 空氣阻力
+            }
+
+            update() {
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                this.vy += this.gravity;
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                this.alpha -= this.decay;
+            }
+
+            draw() {
+                if (this.alpha <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.alpha);
+                
+                // 閃爍效果
+                if (this.hasSparkle && Math.random() > 0.5) {
+                    ctx.fillStyle = '#FFFFFF';
+                } else {
+                    ctx.fillStyle = this.color;
+                }
+
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 產生多樣化的煙火爆炸效果
+        function createExplosion(x, y, primaryColor) {
+            const type = Math.floor(Math.random() * 4); // 4種煙火造型
+            const secondaryColor = vibrantColors[Math.floor(Math.random() * vibrantColors.length)];
+            const scale = 0.85 + Math.random() * 0.5;
+            
+            playExplosionSound(scale);
+
+            if (type === 0) {
+                // 造型 1：經典雙層球形菊花煙火
+                const count = 90;
+                for (let i = 0; i < count; i++) {
+                    const angle = (Math.PI * 2 / count) * i + (Math.random() * 0.1);
+                    const speed = (Math.random() * 5 + 2) * scale;
+                    const color = i % 2 === 0 ? primaryColor : secondaryColor;
+                    particles.push(new Particle(
+                        x, y, color,
+                        { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
+                        Math.random() * 0.015 + 0.012,
+                        Math.random() * 2 + 1.5,
+                        true
+                    ));
+                }
+            } else if (type === 1) {
+                // 造型 2：閃亮柳樹垂墜煙火 (金色長尾)
+                const count = 75;
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = (Math.random() * 6 + 1) * scale;
+                    particles.push(new Particle(
+                        x, y, '#FFD700',
+                        { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
+                        Math.random() * 0.01 + 0.008, // 消失較慢，形成垂墜感
+                        2.2,
+                        true
+                    ));
+                }
+            } else if (type === 2) {
+                // 造型 3：雙環同心圓煙火
+                const outerCount = 60;
+                const innerCount = 30;
+                for (let i = 0; i < outerCount; i++) {
+                    const angle = (Math.PI * 2 / outerCount) * i;
+                    const speed = 6.5 * scale;
+                    particles.push(new Particle(
+                        x, y, primaryColor,
+                        { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
+                        0.015, 2.5, false
+                    ));
+                }
+                for (let i = 0; i < innerCount; i++) {
+                    const angle = (Math.PI * 2 / innerCount) * i;
+                    const speed = 3.2 * scale;
+                    particles.push(new Particle(
+                        x, y, '#FFFFFF',
+                        { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
+                        0.018, 2, true
+                    ));
+                }
+            } else {
+                // 造型 4：愛心造型煙火
+                const count = 80;
+                for (let i = 0; i < count; i++) {
+                    const t = (Math.PI * 2 / count) * i;
+                    // 心形參數方程式
+                    const hx = 16 * Math.pow(Math.sin(t), 3);
+                    const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+                    const speed = 0.35 * scale;
+                    particles.push(new Particle(
+                        x, y, '#FF2A55',
+                        { x: hx * speed, y: hy * speed },
+                        0.014, 2.5, true
+                    ));
+                }
+            }
+        }
+
+        // 發射一枚煙火
+        function launchFirework(targetX = null, targetY = null) {
+            const startX = canvas.width * (0.2 + Math.random() * 0.6);
+            const startY = canvas.height;
+            const destX = targetX !== null ? targetX : canvas.width * (0.1 + Math.random() * 0.8);
+            const destY = targetY !== null ? targetY : canvas.height * (0.12 + Math.random() * 0.42);
+            
+            rockets.push(new Rocket(startX, startY, destX, destY));
+        }
+
+        // 點擊或觸控螢幕發射煙火
+        function handlePointerInteraction(e) {
+            let clientX, clientY;
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            } else {
+                clientX = e.clientX;
+                clientY = e.clientY;
+            }
+            launchFirework(clientX, clientY);
+        }
+
+        canvas.addEventListener('click', handlePointerInteraction);
+        canvas.addEventListener('touchstart', (e) => {
+            // 支援多指同時點擊施放多發煙火
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                launchFirework(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+            }
+        }, { passive: true });
+
+        // 主動畫迴圈
+        let lastAutoLaunch = 0;
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+
+            // 使用半透明深色覆蓋畫布，製造煙火殘影拖尾效果
+            ctx.fillStyle = 'rgba(5, 5, 12, 0.22)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 繪製背景閃爍星空
+            for (let star of stars) {
+                star.alpha += star.speed;
+                if (star.alpha > 1 || star.alpha < 0.1) star.speed = -star.speed;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0.1, Math.min(1, star.alpha));
+                ctx.fillStyle = '#E2E8F0';
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 自動定時發射煙火 (跨年狂歡模式下發射頻率加倍！)
+            const isHyperMode = isRealNewYear || isPreviewCelebrating;
+            const launchInterval = isHyperMode ? 320 : 850;
+
+            if (timestamp - lastAutoLaunch > launchInterval) {
+                launchFirework();
+                // 狂歡模式偶爾雙發齊射
+                if (isHyperMode && Math.random() > 0.4) {
+                    setTimeout(() => launchFirework(), 120);
+                }
+                lastAutoLaunch = timestamp;
+            }
+
+            // 更新與繪製升空火箭
+            for (let i = rockets.length - 1; i >= 0; i--) {
+                rockets[i].update();
+                rockets[i].draw();
+                if (rockets[i].dead) {
+                    rockets.splice(i, 1);
+                }
+            }
+
+            // 更新與繪製爆炸火花粒子
+            ctx.globalCompositeOperation = 'lighter'; // 疊加發光混合模式，讓煙火更耀眼
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                particles[i].draw();
+                if (particles[i].alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+            ctx.globalCompositeOperation = 'source-over';
+        }
+
+        // 啟動動畫並先施放三發開場煙火
+        window.onload = function () {
+            requestAnimationFrame(animate);
+            setTimeout(() => launchFirework(canvas.width * 0.3, canvas.height * 0.3), 200);
+            setTimeout(() => launchFirework(canvas.width * 0.7, canvas.height * 0.25), 500);
+            setTimeout(() => launchFirework(canvas.width * 0.5, canvas.height * 0.2), 800);
+        };
+    </script>
+</body>
+</html>
